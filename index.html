@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyber Flap — Neon City Run</title>
+    <meta name="description" content="Fly your drone through the neon-drenched cyberpunk city in this thrilling web game.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="index.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- HUD Score -->
+        <div id="hud">
+            <div id="score-display">
+                <span id="score-label">SCORE</span>
+                <span id="score-value">000</span>
+            </div>
+        </div>
+
+        <!-- Start Screen -->
+        <div id="start-screen" class="screen">
+            <div class="screen-inner">
+                <div class="glitch-title" data-text="CYBER FLAP">CYBER FLAP</div>
+                <p class="subtitle">NEON CITY RUN</p>
+                <div class="divider"></div>
+                <p class="instruction">TAP or SPACE to boost</p>
+                <button id="start-btn" class="cyber-btn">
+                    <span>JACK IN</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="game-over-screen" class="screen hidden">
+            <div class="screen-inner">
+                <h2 class="over-title">FLATLINED</h2>
+                <div class="stats-grid">
+                    <div class="stat">
+                        <div class="stat-label">SCORE</div>
+                        <div id="final-score" class="stat-value">000</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-label">BEST</div>
+                        <div id="best-score" class="stat-value">000</div>
+                    </div>
+                </div>
+                <button id="restart-btn" class="cyber-btn">
+                    <span>RESPAWN</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
