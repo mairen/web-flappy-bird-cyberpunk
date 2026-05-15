@@ -2,9 +2,33 @@
 //  CYBER FLAP — Game Engine
 // ─────────────────────────────────────────
 const canvas = document.getElementById('gameCanvas');
-const ctx    = canvas.getContext('2d');
 canvas.width  = 400;
 canvas.height = 600;
+
+// Three.js setup
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x050510, 0.002);
+
+const camera = new THREE.PerspectiveCamera(60, canvas.width / canvas.height, 0.1, 1000);
+// Position camera to look down the "street"
+camera.position.set(-300, 300, 300);
+// Camera lookAt will be updated in loop
+
+const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false });
+renderer.setSize(canvas.width, canvas.height);
+renderer.setClearColor(0x050510, 1);
+
+// Lighting
+const ambientLight = new THREE.AmbientLight(0xffffff, 4.0);
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xff00aa, 3.0);
+dirLight.position.set(-100, 500, 200);
+scene.add(dirLight);
+
+const dirLight2 = new THREE.DirectionalLight(0x00f5ff, 3.0);
+dirLight2.position.set(100, 500, 200);
+scene.add(dirLight2);
 
 // UI refs
 const scoreValueEl  = document.getElementById('score-value');
@@ -53,12 +77,31 @@ const layers = [
 ];
 
 // ── Bird / Drone ────────────────────────────
+// Three.js Drone Object
+const droneGroup = new THREE.Group();
+const droneGeo = new THREE.BoxGeometry(36, 16, 24);
+const droneMat = new THREE.MeshPhongMaterial({ color: 0x111111, emissive: 0x002222 });
+const droneMesh = new THREE.Mesh(droneGeo, droneMat);
+
+const droneEdges = new THREE.EdgesGeometry(droneGeo);
+const droneEdgeLines = new THREE.LineSegments(droneEdges, new THREE.LineBasicMaterial({ color: 0x00f5ff }));
+droneGroup.add(droneMesh);
+droneGroup.add(droneEdgeLines);
+
+const droneGlowLight = new THREE.PointLight(0x00f5ff, 0, 100);
+droneGlowLight.position.set(0, -15, 0);
+droneGroup.add(droneGlowLight);
+
+scene.add(droneGroup);
+
 const bird = {
-    x: 90, y: 300,
+    // We map logic X/Y directly. Note: In 2D, Y increases downwards.
+    // We keep internal logic Y down, but render it mapped to 3D Y up.
+    x: 0, y: 300,
     vy: 0,
     gravity: 0.12,
     jump: -3.8,
-    w: 48, h: 32,
+    w: 36, h: 16,
     rotation: 0,
     thrusterGlow: 0,
 
@@ -80,44 +123,18 @@ const bird = {
     },
 
     draw() {
-        ctx.save();
-        ctx.translate(this.x, this.y);
-        ctx.rotate(this.rotation);
+        // Map 2D logic coords to 3D world coords
+        // 2D: (x: 0 to 400, y: 0 to 600)
+        // 3D: We'll put drone at z=0. Origin is at center roughly.
+        // Let's translate:
+        // Logic X is 90. Logic Y is 300.
+        // We'll set drone at x = -50, y = 300 - logicY
+        droneGroup.position.set(0, canvas.height/2 - this.y + 300, 50);
 
-        // Thruster glow underneath
-        if (this.thrusterGlow > 0) {
-            const g = ctx.createRadialGradient(0, 10, 0, 0, 10, 30);
-            g.addColorStop(0, `rgba(0,245,255,${this.thrusterGlow * 0.8})`);
-            g.addColorStop(1, 'rgba(0,245,255,0)');
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.ellipse(0, 10, 30, 20, 0, 0, Math.PI * 2);
-            ctx.fill();
-        }
+        // Negative rotation because 3D Y is up, 2D Y is down
+        droneGroup.rotation.z = -this.rotation; droneGroup.rotation.y = -0.2; droneGroup.rotation.x = 0.1;
 
-        // Draw drone image or fallback shape
-        if (assetsReady && assets.drone.naturalWidth > 0) {
-            ctx.drawImage(assets.drone, -this.w/2, -this.h/2, this.w, this.h);
-        } else {
-            // Fallback — neon drone shape
-            ctx.fillStyle = '#111';
-            ctx.strokeStyle = '#00f5ff';
-            ctx.lineWidth = 2;
-            ctx.shadowBlur = 12;
-            ctx.shadowColor = '#00f5ff';
-            ctx.fillRect(-18, -8, 36, 16);
-            ctx.strokeRect(-18, -8, 36, 16);
-            // Propeller glows
-            [[-22, -12],[22, -12],[-22, 12],[22, 12]].forEach(([px, py]) => {
-                ctx.fillStyle = '#ff00aa';
-                ctx.shadowColor = '#ff00aa';
-                ctx.beginPath();
-                ctx.arc(px, py, 6, 0, Math.PI * 2);
-                ctx.fill();
-            });
-        }
-
-        ctx.restore();
+        droneGlowLight.intensity = this.thrusterGlow * 2;
     },
 
     reset() {
@@ -130,143 +147,176 @@ const bird = {
 
 // ── Particles ───────────────────────────────
 let particles = [];
+const particleGeo = new THREE.BoxGeometry(4, 4, 4);
+
 function spawnThrusterParticles() {
     for (let i = 0; i < 8; i++) {
+        const color = Math.random() > 0.5 ? 0x00f5ff : 0xff00aa;
+        const mat = new THREE.MeshBasicMaterial({ color: color, transparent: true });
+        const mesh = new THREE.Mesh(particleGeo, mat);
+
+        const px = bird.x + (Math.random() - 0.5) * 20;
+        const py = canvas.height/2 - (bird.y + 12) + 300;
+        mesh.position.set(px, py, 0);
+        scene.add(mesh);
+
         particles.push({
-            x: bird.x + (Math.random() - 0.5) * 20,
-            y: bird.y + 12,
+            mesh: mesh,
             vx: (Math.random() - 0.5) * 1.5,
-            vy: Math.random() * 2 + 1,
-            life: 1,
-            color: Math.random() > 0.5 ? '#00f5ff' : '#ff00aa'
+            vy: -(Math.random() * 2 + 1), // moving down in 3D
+            life: 1
         });
     }
 }
 function spawnExplosion(x, y) {
+    const colors = [0xff00aa, 0x00f5ff, 0xffdd00, 0xffffff];
     for (let i = 0; i < 30; i++) {
         const ang = Math.random() * Math.PI * 2;
         const spd = Math.random() * 4 + 1;
+
+        const color = colors[Math.floor(Math.random() * colors.length)];
+        const mat = new THREE.MeshBasicMaterial({ color: color, transparent: true });
+        const mesh = new THREE.Mesh(particleGeo, mat);
+
+        const px = x;
+        const py = canvas.height/2 - y + 300;
+        mesh.position.set(px, py, 0);
+        scene.add(mesh);
+
         particles.push({
-            x, y,
+            mesh: mesh,
             vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd,
-            life: 1,
-            color: ['#ff00aa','#00f5ff','#ffdd00','#ffffff'][Math.floor(Math.random()*4)]
+            vy: -Math.sin(ang) * spd, // map to 3D Y
+            life: 1
         });
     }
 }
 function updateParticles() {
     for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.x += p.vx; p.y += p.vy; p.life -= 0.035;
-        if (p.life <= 0) { particles.splice(i, 1); continue; }
-        ctx.save();
-        ctx.globalAlpha = p.life;
-        ctx.fillStyle = p.color;
-        ctx.shadowBlur = 8;
-        ctx.shadowColor = p.color;
-        const sz = 3 * p.life;
-        ctx.fillRect(p.x - sz/2, p.y - sz/2, sz, sz);
-        ctx.restore();
+        p.mesh.position.x += p.vx;
+        p.mesh.position.y += p.vy;
+        p.life -= 0.035;
+        p.mesh.material.opacity = p.life;
+        p.mesh.scale.set(p.life, p.life, p.life);
+
+        if (p.life <= 0) {
+            scene.remove(p.mesh);
+            p.mesh.material.dispose();
+            particles.splice(i, 1);
+        }
     }
 }
 
 // ── Rain ────────────────────────────────────
+let rainPoints;
 function initRain() {
-    rainDrops = [];
-    for (let i = 0; i < 80; i++) {
-        rainDrops.push({
-            x: Math.random() * canvas.width,
-            y: Math.random() * canvas.height,
-            len: Math.random() * 15 + 8,
-            speed: Math.random() * 5 + 6,
-            alpha: Math.random() * 0.3 + 0.1
-        });
+    const rainGeo = new THREE.BufferGeometry();
+    const rainCount = 1000;
+    const positions = new Float32Array(rainCount * 3);
+    for(let i=0;i<rainCount;i++) {
+        positions[i*3] = Math.random() * 800 - 400; // x
+        positions[i*3+1] = Math.random() * 800; // y
+        positions[i*3+2] = Math.random() * 400 - 200; // z
     }
-}
-function drawRain() {
-    ctx.save();
-    ctx.strokeStyle = '#00f5ff';
-    ctx.lineWidth = 0.5;
-    rainDrops.forEach(d => {
-        ctx.globalAlpha = d.alpha;
-        ctx.beginPath();
-        ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x - 2, d.y + d.len);
-        ctx.stroke();
-        d.y += d.speed;
-        d.x -= 1;
-        if (d.y > canvas.height) { d.y = -d.len; d.x = Math.random() * canvas.width; }
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const rainMat = new THREE.PointsMaterial({
+        color: 0x00f5ff,
+        size: 2,
+        transparent: true,
+        opacity: 0.6
     });
-    ctx.restore();
+
+    rainPoints = new THREE.Points(rainGeo, rainMat);
+    scene.add(rainPoints);
+}
+
+function drawRain() {
+    const positions = rainPoints.geometry.attributes.position.array;
+    for(let i=0; i<positions.length; i+=3) {
+        positions[i+1] -= 8; // move down
+        positions[i] -= 1.5; // move left
+        if (positions[i+1] < 0) {
+            positions[i+1] = 800;
+            positions[i] = Math.random() * 800 - 400;
+        }
+    }
+    rainPoints.geometry.attributes.position.needsUpdate = true;
 }
 
 // ── Pipes / Buildings ───────────────────────
 const PIPE_W = 64;
+const PIPE_D = 128; // Depth
 const PIPE_GAP = 220;
 const PIPE_SPEED = 1.5;
 const PIPE_INTERVAL = 200;
 
 // Each pipe has a random neon accent color
-const neonColors = ['#00f5ff', '#ff00aa', '#ffdd00', '#a855f7', '#39ff14'];
+const neonColors = [0x00f5ff, 0xff00aa, 0xffdd00, 0xa855f7, 0x39ff14];
 
 function spawnPipe() {
     const minTop = 60;
     const maxTop = canvas.height - PIPE_GAP - minTop;
     const topH   = Math.floor(Math.random() * (maxTop - minTop) + minTop);
+
+    const color = neonColors[Math.floor(Math.random() * neonColors.length)];
+
+    // Create a group to hold the complex building structure
+    const createBuilding = (h, isTop) => {
+        const group = new THREE.Group();
+
+        // Main structural column
+        const geoMain = new THREE.BoxGeometry(PIPE_W, h, PIPE_D);
+        const matMain = new THREE.MeshPhongMaterial({ color: 0x080815, specular: 0x222222 });
+        const meshMain = new THREE.Mesh(geoMain, matMain);
+
+        // Add glowing neon edges
+        const edgeGeo = new THREE.EdgesGeometry(geoMain);
+        const edgeLines = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: color, linewidth: 2 }));
+        meshMain.add(edgeLines);
+
+        // Add tech-like details (smaller protruding boxes)
+        for (let i = 0; i < 3; i++) {
+            const detailH = Math.random() * 40 + 20;
+            const detailGeo = new THREE.BoxGeometry(PIPE_W + 10, detailH, PIPE_D + 10);
+            const detailMat = new THREE.MeshPhongMaterial({ color: 0x111122 });
+            const detailMesh = new THREE.Mesh(detailGeo, detailMat);
+
+            // Detail edges
+            const dEdgeGeo = new THREE.EdgesGeometry(detailGeo);
+            const dEdgeLines = new THREE.LineSegments(dEdgeGeo, new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: 0.5 }));
+            detailMesh.add(dEdgeLines);
+
+            // Position detail along the building height
+            const yOffset = (Math.random() - 0.5) * (h - detailH - 20);
+            detailMesh.position.y = yOffset;
+            meshMain.add(detailMesh);
+        }
+
+        group.add(meshMain);
+        return group;
+    };
+
+    // Top Building
+    const topMesh = createBuilding(topH, true);
+
+    // Bottom Building
+    const botH = canvas.height - (topH + PIPE_GAP);
+    const botMesh = createBuilding(botH, false);
+
+    scene.add(topMesh);
+    scene.add(botMesh);
+
     pipes.push({
         x: canvas.width + 10,
         topH,
         botY: topH + PIPE_GAP,
         passed: false,
-        color: neonColors[Math.floor(Math.random() * neonColors.length)]
+        color: color,
+        topMesh: topMesh,
+        botMesh: botMesh
     });
-}
-
-function drawBuilding(x, y, w, h, color, flipped) {
-    ctx.save();
-
-    if (assetsReady && assets.building.naturalWidth > 0) {
-        // Draw textured building
-        ctx.drawImage(assets.building, x, y, w, h);
-        // Neon edge overlay
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        ctx.shadowBlur = 12;
-        ctx.shadowColor = color;
-        ctx.strokeRect(x, y, w, h);
-    } else {
-        // Fallback
-        ctx.fillStyle = '#0a0a1a';
-        ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = color;
-        ctx.strokeRect(x, y, w, h);
-        // Fake windows
-        ctx.shadowBlur = 0;
-        for (let wy = y + 8; wy < y + h - 10; wy += 14) {
-            for (let wx = x + 6; wx < x + w - 10; wx += 12) {
-                if (Math.random() > 0.3) {
-                    ctx.fillStyle = `rgba(${Math.random()>0.5?'255,220,50':'0,245,255'},${Math.random()*0.6+0.2})`;
-                    ctx.fillRect(wx, wy, 7, 5);
-                }
-            }
-        }
-    }
-
-    // Cap / lip
-    const capH = 12;
-    const capX = x - 6;
-    const capW = w + 12;
-    const capY = flipped ? y : y + h - capH;
-    ctx.fillStyle = color;
-    ctx.shadowBlur = 20;
-    ctx.shadowColor = color;
-    ctx.fillRect(capX, capY, capW, capH);
-
-    ctx.restore();
 }
 
 function updatePipes() {
@@ -276,15 +326,18 @@ function updatePipes() {
         const p = pipes[i];
         p.x -= PIPE_SPEED;
 
-        // Draw top building
-        drawBuilding(p.x, 0, PIPE_W, p.topH, p.color, false);
-        // Draw bottom building
-        drawBuilding(p.x, p.botY, PIPE_W, canvas.height - p.botY, p.color, true);
+        // Position meshes based on 3D coordinates.
+        // Origin is roughly at top-left conceptually.
+        // Top building
+        p.topMesh.position.set(p.x, canvas.height/2 - p.topH/2 + 300, 0);
+        // Bottom building
+        const botH = canvas.height - p.botY;
+        p.botMesh.position.set(p.x, canvas.height/2 - (p.botY + botH/2) + 300, 0);
 
         // Collision (tighter box)
         const bx = bird.x, by = bird.y, bw = 18, bh = 12;
         if (
-            bx + bw > p.x && bx - bw < p.x + PIPE_W &&
+            bx + bw > p.x - PIPE_W/2 && bx - bw < p.x + PIPE_W/2 &&
             (by - bh < p.topH || by + bh > p.botY)
         ) {
             spawnExplosion(bird.x, bird.y);
@@ -292,98 +345,117 @@ function updatePipes() {
         }
 
         // Score
-        if (!p.passed && p.x + PIPE_W < bird.x) {
+        if (!p.passed && p.x + PIPE_W/2 < bird.x) {
             p.passed = true;
             score++;
             scoreValueEl.innerText = String(score).padStart(3, '0');
         }
 
-        if (p.x + PIPE_W < 0) pipes.splice(i, 1);
+        if (p.x + PIPE_W < -300) { // Off screen
+            scene.remove(p.topMesh);
+            scene.remove(p.botMesh);
+
+            // Helper function to recursively dispose resources inside a group
+            const disposeGroup = (group) => {
+                group.traverse((child) => {
+                    if (child.isMesh || child.isLineSegments) {
+                        if (child.geometry) child.geometry.dispose();
+                        if (child.material) {
+                            // If material is an array, dispose all of them
+                            if (Array.isArray(child.material)) {
+                                child.material.forEach(mat => mat.dispose());
+                            } else {
+                                child.material.dispose();
+                            }
+                        }
+                    }
+                });
+            };
+
+            // Cleanup geometries/materials to prevent memory leaks
+            disposeGroup(p.topMesh);
+            disposeGroup(p.botMesh);
+
+            pipes.splice(i, 1);
+        }
     }
 }
 
 // ── Background draw ─────────────────────────
-let bgFarX = 0, bgNearX = 0;
+// Three.js Background City
+const cityGroup = new THREE.Group();
+scene.add(cityGroup);
+
+const bgBuildings = [];
+function initCity() {
+    const buildingCount = 250;
+    const neonColors = [0x00f5ff, 0xff00aa, 0xffdd00, 0xa855f7, 0x39ff14];
+
+    for (let i = 0; i < buildingCount; i++) {
+        const w = Math.random() * 80 + 40;
+        const d = Math.random() * 80 + 40;
+        const h = Math.random() * 800 + 200;
+
+        const geo = new THREE.BoxGeometry(w, h, d);
+        const mat = new THREE.MeshPhongMaterial({ color: 0x080815, specular: 0x111111 });
+        const mesh = new THREE.Mesh(geo, mat);
+
+        if (Math.random() > 0.4) {
+            const edgeGeo = new THREE.EdgesGeometry(geo);
+            const edgeColor = neonColors[Math.floor(Math.random() * neonColors.length)];
+            const edgeLines = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: edgeColor, transparent: true, opacity: 0.35 }));
+            mesh.add(edgeLines);
+        }
+
+        // Background buildings
+        const x = Math.random() * 6000 - 1500;
+        const z = - (Math.random() * 1500 + 300);
+        const y = h / 2 - 100;
+
+        mesh.position.set(x, y, z);
+        cityGroup.add(mesh);
+
+        // further buildings move slower
+        const depthFactor = 300 / Math.abs(z);
+        bgBuildings.push({ mesh, speed: 1.5 * depthFactor });
+    }
+
+    // Add Fog to blend into darkness
+    scene.fog = new THREE.FogExp2(0x050510, 0.0008);
+}
 
 function drawBackground() {
-    if (assetsReady && assets.bgFar.naturalWidth > 0) {
-        // Far layer
-        const farW = canvas.width * 1.5;
-        bgFarX -= 0.3;
-        if (bgFarX <= -farW) bgFarX = 0;
-        ctx.drawImage(assets.bgFar, bgFarX, 0, farW, canvas.height);
-        ctx.drawImage(assets.bgFar, bgFarX + farW, 0, farW, canvas.height);
-
-        // Near layer
-        bgNearX -= 0.7;
-        if (bgNearX <= -canvas.width) bgNearX = 0;
-        ctx.drawImage(assets.bgNear, bgNearX, 80, canvas.width, canvas.height - 80);
-        ctx.drawImage(assets.bgNear, bgNearX + canvas.width, 80, canvas.width, canvas.height - 80);
-    } else {
-        // Fallback gradient background
-        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-        grad.addColorStop(0, '#050510');
-        grad.addColorStop(0.6, '#0a0520');
-        grad.addColorStop(1, '#050510');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Neon horizon glow
-        const hGrad = ctx.createLinearGradient(0, 250, 0, 350);
-        hGrad.addColorStop(0, 'transparent');
-        hGrad.addColorStop(0.5, 'rgba(255,0,170,0.06)');
-        hGrad.addColorStop(1, 'transparent');
-        ctx.fillStyle = hGrad;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < bgBuildings.length; i++) {
+        const b = bgBuildings[i];
+        b.mesh.position.x -= b.speed;
+        if (b.mesh.position.x < -2000) {
+            b.mesh.position.x = 4000;
+        }
     }
 }
 
 // ── Ground strip ────────────────────────────
+const groundGeo = new THREE.PlaneGeometry(3000, 3000);
+const groundMat = new THREE.MeshPhongMaterial({ color: 0x050510, specular: 0x222222 });
+const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+groundMesh.rotation.x = -Math.PI / 2; // Flat on the floor
+groundMesh.position.set(0, -100, 0); // Ground lowered
+scene.add(groundMesh);
+
+// Ground Grid for neon effect
+const groundGrid = new THREE.GridHelper(3000, 100, 0x00f5ff, 0x00f5ff);
+groundGrid.position.set(0, -99, 0);
+groundGrid.material.opacity = 0.4;
+groundGrid.material.transparent = true;
+scene.add(groundGrid);
+
 function drawGround() {
-    ctx.save();
-    ctx.fillStyle = '#05050f';
-    ctx.fillRect(0, canvas.height - 30, canvas.width, 30);
-    ctx.strokeStyle = '#00f5ff';
-    ctx.lineWidth = 1;
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = '#00f5ff';
-    ctx.beginPath();
-    ctx.moveTo(0, canvas.height - 30);
-    ctx.lineTo(canvas.width, canvas.height - 30);
-    ctx.stroke();
-    ctx.restore();
-}
-
-// ── Scan-line overlay ───────────────────────
-function drawScanlines() {
-    ctx.save();
-    ctx.globalAlpha = 0.04;
-    ctx.fillStyle = '#000';
-    for (let y = 0; y < canvas.height; y += 3) {
-        ctx.fillRect(0, y, canvas.width, 1);
-    }
-    ctx.restore();
-}
-
-// ── Glitch effect ───────────────────────────
-function maybeGlitch() {
-    glitchTimer--;
-    if (glitchTimer > 0) {
-        ctx.save();
-        ctx.globalAlpha = 0.15;
-        const sliceY = Math.random() * canvas.height;
-        const sliceH = Math.random() * 8 + 2;
-        const offset = (Math.random() - 0.5) * 20;
-        ctx.drawImage(canvas, 0, sliceY, canvas.width, sliceH, offset, sliceY, canvas.width, sliceH);
-        ctx.restore();
-    }
-    if (Math.random() < 0.005) glitchTimer = Math.floor(Math.random() * 8 + 3);
+    groundGrid.position.x -= 1.5;
+    if (groundGrid.position.x < -30) groundGrid.position.x = 0; // 3000/100 = 30
 }
 
 // ── Main Loop ───────────────────────────────
 function loop() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
     drawBackground();
     drawRain();
 
@@ -392,19 +464,17 @@ function loop() {
     } else if (state === STATE.START) {
         // Idle drone bob
         bird.y = 300 + Math.sin(Date.now() * 0.003) * 12;
-        bgFarX  -= 0.3;
-        bgNearX -= 0.7;
     }
 
     drawGround();
     bird.update();
     bird.draw();
     updateParticles();
-    drawScanlines();
-    maybeGlitch();
 
     if (state === STATE.PLAYING) frames++;
 
+    camera.lookAt(droneGroup.position.x + 300, 300, 0);
+    renderer.render(scene, camera);
     requestAnimationFrame(loop);
 }
 
@@ -438,6 +508,34 @@ function gameOver() {
 }
 
 function resetGame() {
+    // Helper function to recursively dispose resources inside a group
+    const disposeGroup = (group) => {
+        group.traverse((child) => {
+            if (child.isMesh || child.isLineSegments) {
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) {
+                    if (Array.isArray(child.material)) {
+                        child.material.forEach(mat => mat.dispose());
+                    } else {
+                        child.material.dispose();
+                    }
+                }
+            }
+        });
+    };
+
+    // Clear 3D meshes
+    pipes.forEach(p => {
+        scene.remove(p.topMesh);
+        scene.remove(p.botMesh);
+        disposeGroup(p.topMesh);
+        disposeGroup(p.botMesh);
+    });
+    particles.forEach(p => {
+        scene.remove(p.mesh);
+        p.mesh.material.dispose();
+    });
+
     pipes = [];
     particles = [];
     score = 0;
@@ -451,4 +549,5 @@ function resetGame() {
 
 // ── Init ─────────────────────────────────────
 initRain();
+initCity();
 loop();
